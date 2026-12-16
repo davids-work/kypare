@@ -2,6 +2,7 @@ use std::{
     fs::{self, create_dir_all, OpenOptions},
     io::Write,
     path::Path,
+    sync::Arc,
 };
 
 use actix_files::Files;
@@ -122,16 +123,20 @@ fn build_tls_config(ca_certificate_dir: &Path) -> Result<rustls::ServerConfig> {
 
     let (server_certificate, server_keypair) = generate_certificate(&issuer)?;
 
-    rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(
-            vec![
-                server_certificate.der().to_owned(),
-                ca_certificate.into_owned(),
-            ],
-            PrivateKeyDer::Pkcs8(server_keypair.serialize_der().into()),
-        )
-        .context("Failed to build TLS configuration")
+    rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .context("Failed to build TLS configuration")?
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![
+            server_certificate.der().to_owned(),
+            ca_certificate.into_owned(),
+        ],
+        PrivateKeyDer::Pkcs8(server_keypair.serialize_der().into()),
+    )
+    .context("Failed to build TLS configuration")
 }
 
 fn generate_certificate(issuer: &Issuer<'static, KeyPair>) -> Result<(Certificate, KeyPair)> {
